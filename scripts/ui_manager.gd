@@ -16,6 +16,7 @@ var lbl_hint: Label
 var lbl_end: Label
 var lbl_end_sub: Label
 var lbl_toast: Label
+var lbl_audio: Label
 var root: Control
 
 # Flash plein écran.
@@ -67,6 +68,14 @@ func _ready() -> void:
 	lbl_legend.position = Vector2(16, 120)
 	lbl_legend.add_theme_color_override("font_color", Color(0.75, 0.75, 0.78))
 	root.add_child(lbl_legend)
+
+	# Petit indicateur audio (debug temporaire, optionnel, haut à droite).
+	lbl_audio = _mk_label("Audio: ON", 13)
+	lbl_audio.position = Vector2(1180, 14)
+	lbl_audio.size = Vector2(90, 20)
+	lbl_audio.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_audio.add_theme_color_override("font_color", Color(0.55, 0.8, 0.55))
+	root.add_child(lbl_audio)
 
 	# Toast : message court centré en haut.
 	lbl_toast = Label.new()
@@ -166,3 +175,14 @@ func hide_end() -> void:
 		return
 	lbl_end.hide()
 	lbl_end_sub.hide()
+
+# Bascule l'indicateur audio (debug).
+func set_audio_on(on: bool) -> void:
+	if lbl_audio == null:
+		return
+	if on:
+		lbl_audio.text = "Audio: ON"
+		lbl_audio.add_theme_color_override("font_color", Color(0.55, 0.8, 0.55))
+	else:
+		lbl_audio.text = "Audio: OFF"
+		lbl_audio.add_theme_color_override("font_color", Color(0.8, 0.5, 0.5))

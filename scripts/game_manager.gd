@@ -25,17 +25,40 @@ var errors := 0
 
 var _font: Font = null
 
+# Audio (créé au _ready). Découplé : chaque appel est gardé (safe si absent).
+var audio_manager: AudioManager = null
+# Accumulateur pour le bip de timer (anti-spam, pas à chaque frame).
+var _warn_accum := 0.0
+
 @onready var ui = $UI
 
 func _ready() -> void:
 	var c := Control.new()
 	_font = c.get_theme_default_font()
 	c.free()
+	# Audio manager centralisé, créé dynamiquement (pas de .tscn à modifier).
+	audio_manager = load("res://scripts/audio_manager.gd").new()
+	audio_manager.name = "AudioManager"
+	add_child(audio_manager)
+	if ui != null:
+		ui.set_audio_on(true)
 	build_level()
 
 func _process(delta: float) -> void:
 	if state == State.PREP:
 		time_left -= delta
+		# Bip de tension quand il reste <= 15 s (cooldown par accumulateur, pas de spam).
+		if time_left <= 15.0 and time_left > 0.0:
+			_warn_accum += delta
+			var interval := 1.0
+			if time_left <= 5.0:
+				interval = 0.5  # plus serré à la fin
+			if _warn_accum >= interval:
+				_warn_accum = 0.0
+				if audio_manager != null:
+					audio_manager.play_timer_warning()
+		else:
+			_warn_accum = 0.0
 		if time_left <= 0.0:
 			time_left = 0.0
 			_set_state(State.LOSE)
@@ -46,6 +69,8 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("reset"):
+		if audio_manager != null:
+			audio_manager.play_reset()
 		build_level()
 
 # --- Feedback visuel (proximité + aperçu de dépôt) ---------------------------
@@ -78,9 +103,9 @@ func _drop_preview_color(drop: Vector2, carried: Flycase) -> Color:
 # --- Construction / reset du niveau -----------------------------------------
 
 func build_level() -> void:
-	# Nettoie les entités de la partie précédente (on garde l'UI).
+	# Nettoie les entités de la partie précédente (on garde l'UI et l'AudioManager).
 	for c in get_children():
-		if c == ui:
+		if c == ui or c == audio_manager:
 			continue
 		c.queue_free()
 	flycases.clear()
@@ -121,6 +146,7 @@ func build_level() -> void:
 	tasks_total = zones.size()
 	tasks_done = 0
 	errors = 0
+	_warn_accum = 0.0
 	state = State.PREP
 	ui.hide_end()
 	_refresh_hud()
@@ -142,6 +168,8 @@ func _on_player_interact() -> void:
 		if f != null:
 			player.carried_flycase = f
 			f.set_carried(true)
+			if audio_manager != null:
+				audio_manager.play_pickup()
 
 func _nearest_grabbable_flycase() -> Flycase:
 	var best: Flycase = null
@@ -174,13 +202,19 @@ func _resolve_drop(f: Flycase) -> void:
 		f.set_delivered(matched)
 		tasks_done += 1
 		ui.flash(Color(0.2, 0.9, 0.2), 0.22)
+		if audio_manager != null:
+			audio_manager.play_delivery_success()
 	else:
 		errors += 1
 		if wrong != null:
 			wrong.flash(Color(0.9, 0.2, 0.2))
 			ui.toast("Mauvais emplacement !", 1.3)
+			if audio_manager != null:
+				audio_manager.play_drop_error()
 		else:
 			ui.toast("Hors zone", 1.0)
+			if audio_manager != null:
+				audio_manager.play_drop_neutral()
 		ui.flash(Color(0.9, 0.2, 0.2), 0.18)
 	_refresh_hud()
 
@@ -193,6 +227,11 @@ func _point_in_zone(p: Vector2, z: DeliveryZone) -> bool:
 
 func _set_state(s: int) -> void:
 	state = s
+	if audio_manager != null:
+		if s == State.WIN:
+			audio_manager.play_win()
+		elif s == State.LOSE:
+			audio_manager.play_lose()
 
 func current_score() -> int:
 	# tâches complétées + bonus temps restant - malus erreurs, planché à 0.

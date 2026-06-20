@@ -58,3 +58,14 @@ Convention : US-MVP = dans le prototype actuel. US-NEXT = recommandé pour la su
 - **Vérifié en jeu** via MCP `game_eval` : highlight, portage, 3 couleurs d aperçu, succès (tasks_done+1, zone remplie), erreur (errors+1, toast visible "Mauvais emplacement !", flash rouge).
 - **DoD Sprint 01 atteint** : le joueur comprend quel flycase attraper, ce qu il porte, où il va déposer, et si ce sera correct ou non.
 - **Artefact de test noté** : une première exécution `game_eval` avait renvoyé `errors=0 tasks_done=2` sur le drop erroné — c était un artefact d exécution (ordonnancement de l eval précédent), le code `_resolve_drop` est correct (confirmé par exécution isolée instrumentée : `errors=1 tasks_done=1`, toast affiché).
+
+
+## Note Sprint 02 — Audio Feedback & Sound Hooks (2026-06-20)
+- **Portée** : système audio centralisé sans asset externe, sans toucher à la boucle de gameplay ni aux .tscn.
+- **Fait** :
+  - `scripts/audio_manager.gd` (nouveau) : sons synthétisés en mémoire (AudioStreamWAV mono 16 bits 44.1 kHz), mis en cache au `_ready`, joués via un pool de 6 `AudioStreamPlayer` en round-robin (anti-coupure). API publique : `play_pickup / play_drop_neutral / play_drop_error / play_delivery_success / play_win / play_lose / play_timer_warning / play_reset` + `set_enabled / is_enabled / debug_info`. Appels sûrs (silencieux si désactivé/absent).
+  - `game_manager.gd` : instancie `AudioManager` dynamiquement au `_ready` ; appels gardés (`if audio_manager != null`) sur pickup, drop neutre/erreur, livraison, victoire, défaite, reset ; `build_level` préserve l'AudioManager (skip dans le nettoyage) ; timer warning par accumulateur (1 bip/s sous 15 s, 0.5 s sous 5 s, anti-spam).
+  - `ui_manager.gd` : petit indicateur debug `Audio: ON/OFF` (haut droite) + `set_audio_on()`.
+- **Vérifié en jeu** via `game_eval` : AudioManager présent (8 streams, 6 lecteurs), tous les hooks appelés sans crash ; intégration pickup/succès/erreur/hors-zone/win/lose ; cooldown timer respecté (accum 0.0 après 1 s, 0.3 après 0.3 s) ; AudioManager survit au reset (R). Aucune erreur runtime dans les logs.
+- **DoD Sprint 02 atteint** : prototype jouable, aucun asset externe, système audio centralisé découplé, hooks sur tous les événements principaux, timer warning sans spam, victoire/défaite avec feedback audio, code propre et extensible.
+- **Limites restantes** : sons 100 % procéduraux (synthèse basique, pas de mix avancé ni réverb) ; pas de musique de fond ; un seul bus master ; l'AudioManager est recréé à chaque lancement (pas d'autoload) — suffisant pour le prototype.

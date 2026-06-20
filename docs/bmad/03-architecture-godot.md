@@ -44,3 +44,16 @@ Main.tscn (Node2D)
 - Dessin sans assets : `_draw()` sur les Area2D/CharacterBody2D (Node2D-based) pour tracer carrés/cercles colorés.
 - Collision : shapes simples (RectangleShape2D / CircleShape2D).
 - Timer : `Timer` node Godot + signal `timeout` décrémenté par game_manager, ou variable `time_left` décrémentée dans `_process`. On utilise une variable `time_left` gérée dans `_process` pour rester simple et lisible.
+
+## Audio — AudioManager (Sprint 02)
+- `scripts/audio_manager.gd` (`class_name AudioManager`, `extends Node`) est instancié dynamiquement par `game_manager.gd` au `_ready` et ajouté comme enfant de `Main` (pas de .tscn à modifier). Arbre runtime :
+  ```
+  Main (Node2D, game_manager.gd)
+  ├── UI (CanvasLayer, ui_manager.gd)
+  └── AudioManager (Node, audio_manager.gd)
+      └── ASP0..ASP5 (AudioStreamPlayer)  # pool round-robin
+  ```
+- Sons 100 % procéduraux, sans asset externe : synthèse de PCM 16 bits dans un `PackedByteArray` → `AudioStreamWAV` (mono, 44.1 kHz), mis en cache dans `_streams` au `_ready`. Formes d'onde : `sine / square / triangle / saw` + enveloppe exponentielle (decay). Motifs multi-notes via `_seq`.
+- Lecture : pool de 6 `AudioStreamPlayer` en round-robin (`_next`) pour laisser les sons se chevaucher sans coupure ; `set_enabled(false)` coupe tout (mode silencieux sans erreur).
+- Découplage gameplay/audio : `game_manager` garde chaque appel (`if audio_manager != null`) → le jeu ne dépend pas de l'audio. `build_level` (reset R) skippe l'AudioManager dans son nettoyage, il persiste entre les parties.
+- Pour remplacer par de vrais sons plus tard : assigner un `.wav` chargé dans `_streams[name]` (ou charger un `AudioStream` et le passer via une nouvelle méthode), l'API publique `play_*` ne change pas.
