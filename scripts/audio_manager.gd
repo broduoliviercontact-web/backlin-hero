@@ -37,6 +37,7 @@ func play_win() -> void: _play("win", -3.0)
 func play_lose() -> void: _play("lose", -3.0)
 func play_timer_warning() -> void: _play("timer_warning", -7.0)
 func play_reset() -> void: _play("reset", -6.0)
+func play_stress_event() -> void: _play("stress_event", -5.0)
 
 func set_enabled(v: bool) -> void:
 	_enabled = v
@@ -93,6 +94,11 @@ func _prebuild() -> void:
 	_streams["timer_warning"] = _tone(660.0, 0.09, 9.0, "sine", 0.5)
 	# Reset : petit retour à zéro (glissement descendant).
 	_streams["reset"] = _sweep([440.0, 220.0], 0.12, 0.5, "sine", 10.0)
+	# Stress event : deux notes dissonantes tendues (signal d'alerte régie).
+	_streams["stress_event"] = _seq([
+		[300.0, 0.10, 0.4],
+		[283.0, 0.12, 0.4],
+	], "square", 9.0)
 
 # Une note simple : onde + enveloppe exponentielle (decay = vitesse d'extinction).
 func _tone(freq: float, dur: float, decay: float, kind: String, amp: float) -> AudioStreamWAV:

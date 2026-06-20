@@ -27,8 +27,12 @@ var _font: Font = null
 
 # Audio (créé au _ready). Découplé : chaque appel est gardé (safe si absent).
 var audio_manager: AudioManager = null
+# Stress events (créé au _ready). Découplé, désactivable côté manager.
+var stress_manager: StressEventManager = null
 # Accumulateur pour le bip de timer (anti-spam, pas à chaque frame).
 var _warn_accum := 0.0
+# Bonus de score (ex. câble prioritaire livré vite).
+var bonus_score := 0
 
 @onready var ui = $UI
 
@@ -40,6 +44,11 @@ func _ready() -> void:
 	audio_manager = load("res://scripts/audio_manager.gd").new()
 	audio_manager.name = "AudioManager"
 	add_child(audio_manager)
+	# Stress event manager centralisé, créé dynamiquement et lié au game_manager.
+	stress_manager = load("res://scripts/stress_event_manager.gd").new()
+	stress_manager.name = "StressEventManager"
+	stress_manager.bind_game_manager(self)
+	add_child(stress_manager)
 	if ui != null:
 		ui.set_audio_on(true)
 	build_level()
@@ -103,9 +112,9 @@ func _drop_preview_color(drop: Vector2, carried: Flycase) -> Color:
 # --- Construction / reset du niveau -----------------------------------------
 
 func build_level() -> void:
-	# Nettoie les entités de la partie précédente (on garde l'UI et l'AudioManager).
+	# Nettoie les entités de la partie précédente (on garde l'UI, l'AudioManager et le StressEventManager).
 	for c in get_children():
-		if c == ui or c == audio_manager:
+		if c == ui or c == audio_manager or c == stress_manager:
 			continue
 		c.queue_free()
 	flycases.clear()
@@ -147,9 +156,14 @@ func build_level() -> void:
 	tasks_done = 0
 	errors = 0
 	_warn_accum = 0.0
+	bonus_score = 0
 	state = State.PREP
 	ui.hide_end()
 	_refresh_hud()
+	# Stress events : remise à zéro et démarrage d'une nouvelle partie.
+	if stress_manager != null:
+		stress_manager.reset()
+		stress_manager.start()
 
 # --- Interaction joueur ------------------------------------------------------
 
@@ -204,6 +218,11 @@ func _resolve_drop(f: Flycase) -> void:
 		ui.flash(Color(0.2, 0.9, 0.2), 0.22)
 		if audio_manager != null:
 			audio_manager.play_delivery_success()
+		# Bonus "câble prioritaire" : si livré pendant la fenêtre de l'événement.
+		if f.case_type == "cables" and stress_manager != null and stress_manager.cable_bonus_available():
+			bonus_score += 100
+			stress_manager.clear_cable_priority()
+			ui.toast("Câble prioritaire livré !  +100", 1.8, Color(0.4, 0.95, 0.4))
 	else:
 		errors += 1
 		if wrong != null:
@@ -227,6 +246,8 @@ func _point_in_zone(p: Vector2, z: DeliveryZone) -> bool:
 
 func _set_state(s: int) -> void:
 	state = s
+	if stress_manager != null:
+		stress_manager.stop()
 	if audio_manager != null:
 		if s == State.WIN:
 			audio_manager.play_win()
@@ -234,8 +255,8 @@ func _set_state(s: int) -> void:
 			audio_manager.play_lose()
 
 func current_score() -> int:
-	# tâches complétées + bonus temps restant - malus erreurs, planché à 0.
-	var s := tasks_done * 100 + int(time_left) * 5 - errors * 30
+	# tâches complétées + bonus temps restant - malus erreurs + bonus câble prioritaire, planché à 0.
+	var s := tasks_done * 100 + int(time_left) * 5 - errors * 30 + bonus_score
 	return max(0, s)
 
 func _refresh_hud() -> void:

@@ -57,3 +57,17 @@ Main.tscn (Node2D)
 - Lecture : pool de 6 `AudioStreamPlayer` en round-robin (`_next`) pour laisser les sons se chevaucher sans coupure ; `set_enabled(false)` coupe tout (mode silencieux sans erreur).
 - Découplage gameplay/audio : `game_manager` garde chaque appel (`if audio_manager != null`) → le jeu ne dépend pas de l'audio. `build_level` (reset R) skippe l'AudioManager dans son nettoyage, il persiste entre les parties.
 - Pour remplacer par de vrais sons plus tard : assigner un `.wav` chargé dans `_streams[name]` (ou charger un `AudioStream` et le passer via une nouvelle méthode), l'API publique `play_*` ne change pas.
+
+
+## Stress Events — StressEventManager (Sprint 03)
+- `scripts/stress_event_manager.gd` (`class_name StressEventManager`, `extends Node`) est instancié dynamiquement par `game_manager.gd` au `_ready` et lié via `bind_game_manager(self)`. Arbre runtime :
+  ```
+  Main (Node2D, game_manager.gd)
+  ├── UI (CanvasLayer, ui_manager.gd)
+  ├── AudioManager (Node, audio_manager.gd)
+  └── StressEventManager (Node, stress_event_manager.gd)
+  ```
+- Découplé : n'agit que pendant `GameManager.State.PREP`. Désactivable via `const STRESS_EVENTS_ENABLED`. `build_level` le skippe dans le nettoyage (persiste entre les parties, comme l'AudioManager) puis appelle `reset()` + `start()` ; `_set_state` appelle `stop()`.
+- Timing : accumulateur `elapsed` (s) ; aucun event pendant `FIRST_EVENT_DELAY=10 s` ; ensuite 1 event par fenêtre `[MIN_GAP=20, MAX_GAP=30] s` ; `MAX_EVENTS=3` par partie. `trigger_random_event()` choisit parmi les events éligibles (câble exclu si déjà livré), évite la répétition immédiate.
+- 3 événements : régisseur (déplace une zone non remplie, clampée dans `decor.stage`) ; câble manquant (priorité temporaire 15 s sur le flycase câbles + bonus +100 si livré dans la fenêtre) ; manager impatient (−10 s au timer). Feedback réutilise `ui.show_event_message`, `ui.flash`, `zone.flash`, `audio_manager.play_stress_event`.
+- Pour ajouter un event : une méthode `_event_xxx()` + une entrée dans le `match` de `trigger_random_event` (et l'ajouter au pool si conditionnel). Aucune autre dépendance.

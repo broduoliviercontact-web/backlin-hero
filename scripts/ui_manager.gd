@@ -153,14 +153,19 @@ func flash(c: Color, duration: float = 0.25) -> void:
 	flash_time = duration
 	flash_duration = duration
 
-# Message court en haut de l'écran.
-func toast(text: String, duration: float = 1.2) -> void:
+# Message court en haut de l'écran. color = couleur du texte (or par défaut).
+func toast(text: String, duration: float = 1.2, color: Color = Color(1, 0.85, 0.3)) -> void:
 	if lbl_toast == null:
 		return
 	lbl_toast.text = text
+	lbl_toast.add_theme_color_override("font_color", color)
 	lbl_toast.show()
 	toast_time = duration
 	toast_duration = duration
+
+# Message d'événement de stress (alias coloré de toast, durée fixe 2 s).
+func show_event_message(text: String, color: Color = Color.WHITE) -> void:
+	toast(text, 2.0, color)
 
 func show_end(title: String, sub: String) -> void:
 	if lbl_end == null:

@@ -17,6 +17,8 @@ var carried := false
 var delivered := false
 # Flycase le plus proche à portée du joueur (feedback de proximité).
 var highlighted := false
+# Priorité "câble manquant" (stress event) : anneau orange pulsant temporaire.
+var stress_priority := false
 
 var _font: Font = null
 
@@ -34,8 +36,8 @@ func _ready() -> void:
 	queue_redraw()
 
 func _process(_delta: float) -> void:
-	# Le halo pulsant nécessite un redraw continu quand le flycase est mis en évidence.
-	if highlighted and not delivered and not carried:
+	# Le halo pulsant nécessite un redraw continu quand le flycase est mis en évidence ou prioritaire.
+	if (highlighted or stress_priority) and not delivered and not carried:
 		queue_redraw()
 
 func set_carried(value: bool) -> void:
@@ -46,6 +48,12 @@ func set_highlight(value: bool) -> void:
 	if highlighted == value:
 		return
 	highlighted = value
+	queue_redraw()
+
+func set_stress_priority(value: bool) -> void:
+	if stress_priority == value:
+		return
+	stress_priority = value
 	queue_redraw()
 
 func set_delivered(zone) -> void:
@@ -67,6 +75,15 @@ func _draw() -> void:
 		var halo := Rect2(-(flycase_size + Vector2(10, 10)) * 0.5, flycase_size + Vector2(10, 10))
 		draw_rect(halo, Color(1, 1, 1, halo_a), true)
 		draw_rect(halo, Color(1, 1, 1, 0.9), false, 2.0)
+
+	# Priorité "câble manquant" : anneau orange pulsant (plus large que le halo).
+	if stress_priority and not delivered and not carried:
+		var tp := Time.get_ticks_msec() * 0.008
+		var pp := 0.5 + 0.5 * sin(tp)
+		var pa := 0.25 + pp * 0.3
+		var pr := flycase_size + Vector2(16, 16)
+		draw_rect(Rect2(-pr * 0.5, pr), Color(1.0, 0.55, 0.15, pa), true)
+		draw_rect(Rect2(-pr * 0.5, pr), Color(1.0, 0.6, 0.2), false, 2.0)
 
 	# Léger glow quand porté : on comprend qu'on transporte cet objet.
 	if carried:

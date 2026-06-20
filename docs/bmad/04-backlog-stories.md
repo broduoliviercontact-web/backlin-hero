@@ -69,3 +69,17 @@ Convention : US-MVP = dans le prototype actuel. US-NEXT = recommandé pour la su
 - **Vérifié en jeu** via `game_eval` : AudioManager présent (8 streams, 6 lecteurs), tous les hooks appelés sans crash ; intégration pickup/succès/erreur/hors-zone/win/lose ; cooldown timer respecté (accum 0.0 après 1 s, 0.3 après 0.3 s) ; AudioManager survit au reset (R). Aucune erreur runtime dans les logs.
 - **DoD Sprint 02 atteint** : prototype jouable, aucun asset externe, système audio centralisé découplé, hooks sur tous les événements principaux, timer warning sans spam, victoire/défaite avec feedback audio, code propre et extensible.
 - **Limites restantes** : sons 100 % procéduraux (synthèse basique, pas de mix avancé ni réverb) ; pas de musique de fond ; un seul bus master ; l'AudioManager est recréé à chaque lancement (pas d'autoload) — suffisant pour le prototype.
+
+
+## Note Sprint 03 — Stress Events & Régie Problems (2026-06-20)
+- **Portée** : système d'événements de stress crédibles (univers backline), sans casser la boucle de gameplay ni les .tscn, sans toucher à la poussée physique.
+- **Fait** :
+  - `scripts/stress_event_manager.gd` (nouveau) : manager découplé (`extends Node`, lié au `GameManager`), désactivable via `const STRESS_EVENTS_ENABLED := true`. Timing : aucun event pendant les 10 premières s, puis 1 event toutes les 20–30 s, max 3 par partie, rien si WIN/LOSE. API : `start/stop/reset/trigger_random_event` + `clear_cable_priority/cable_bonus_available`.
+  - 3 événements : (01) « Le régisseur change le plan » — déplace une zone non remplie (clampée dans la scène, flash orange) ; (02) « Câble manquant » — priorité temporaire sur le flycase câbles (anneau orange pulsant via `flycase.set_stress_priority`) + bonus +100 si livré pendant la fenêtre de 15 s ; (03) « Manager impatient » — −10 s au timer + flash rouge/orange.
+  - `flycase.gd` : flag `stress_priority` (renommé car `priority` est natif à Area2D) + anneau orange pulsant.
+  - `ui_manager.gd` : `toast(text, duration, color)` (couleur optionnelle) + `show_event_message(text, color)` (alias 2 s).
+  - `audio_manager.gd` : hook `play_stress_event()` (deux notes dissonantes).
+  - `game_manager.gd` : instancie le `StressEventManager`, reset/start sur `build_level`, stop sur `_set_state`, bonus câble dans `_resolve_drop`, `bonus_score` intégré à `current_score`.
+- **Vérifié en jeu** via `game_eval` : chaque event forcé (régisseur déplace `clavier` et reste en scène ; câble prioritaire actif ; manager −10.0 s exact) ; cas limites (toutes zones remplies → regisseur no-op ; câble déjà livré → cable_missing no-op) ; bonus +100 appliqué et priorité levée à la livraison ; timing (rien < 10 s, 1 event à 10 s+, gap ~25 s, cap à 3, rien après WIN/LOSE) ; régression Sprint 01/02 intacte (grab/livraison/erreur/timer/reset). Aucune erreur runtime.
+- **DoD Sprint 03 atteint** : prototype jouable, sprints 01/02 toujours fonctionnels, système centralisé de stress events, 3 événements crédibles visibles au HUD, pas de spam, victoire/défaite/reset intacts, code propre et extensible.
+- **Limites restantes** : 3 événements seulement (extension facile via `trigger_random_event`) ; pas d'événement sur le flycase lui-même (hors câbles) ; le bonus câble est un bonus de score pur (pas de malus si manqué) ; timing non seedé (aléatoire à chaque partie).
