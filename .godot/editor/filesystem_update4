@@ -1,0 +1,5 @@
+res://scripts/player.gd
+res://scripts/flycase.gd
+res://scripts/delivery_zone.gd
+res://scripts/game_manager.gd
+res://scripts/ui_manager.gd

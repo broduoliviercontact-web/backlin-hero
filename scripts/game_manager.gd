@@ -1,0 +1,256 @@
+# scripts/game_manager.gd
+# Cœur du prototype : construit le niveau, gère timer / score / victoire / défaite / reset.
+# Attaché au noeud racine de Main.tscn (Node2D). Dessine aussi le décor de la salle.
+
+extends Node2D
+class_name GameManager
+
+const LEVEL_SCRIPT = preload("res://data/level_01.gd")
+const PLAYER_SCENE = preload("res://scenes/Player.tscn")
+const FLYCASE_SCENE = preload("res://scenes/Flycase.tscn")
+const DELIVERY_SCENE = preload("res://scenes/DeliveryZone.tscn")
+
+enum State { PREP, WIN, LOSE }
+
+var level_data: Dictionary
+var player: Player = null
+var flycases: Array[Flycase] = []
+var zones: Array[DeliveryZone] = []
+
+var time_left := 0.0
+var state: int = State.PREP
+var tasks_done := 0
+var tasks_total := 0
+var errors := 0
+
+var _font: Font = null
+
+@onready var ui = $UI
+
+func _ready() -> void:
+	var c := Control.new()
+	_font = c.get_theme_default_font()
+	c.free()
+	build_level()
+
+func _process(delta: float) -> void:
+	if state == State.PREP:
+		time_left -= delta
+		if time_left <= 0.0:
+			time_left = 0.0
+			_set_state(State.LOSE)
+		elif tasks_done >= tasks_total:
+			_set_state(State.WIN)
+	_update_feedback()
+	_refresh_hud()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("reset"):
+		build_level()
+
+# --- Feedback visuel (proximité + aperçu de dépôt) ---------------------------
+
+func _update_feedback() -> void:
+	# Highlight : un seul flycase mis en évidence, jamais si on porte ou partie finie.
+	var target: Flycase = null
+	if state == State.PREP and player != null and player.carried_flycase == null:
+		target = _nearest_grabbable_flycase()
+	for f in flycases:
+		f.set_highlight(f == target)
+	# Aperçu de dépôt : couleur selon la zone visée par le point de lâcher.
+	if player != null:
+		if state == State.PREP and player.carried_flycase != null:
+			var drop := player.global_position + player.facing * 46.0
+			player.drop_preview_color = _drop_preview_color(drop, player.carried_flycase)
+		else:
+			player.drop_preview_color = Color.TRANSPARENT
+
+func _drop_preview_color(drop: Vector2, carried: Flycase) -> Color:
+	for z in zones:
+		if z.filled:
+			continue
+		if _point_in_zone(drop, z):
+			if z.zone_type == carried.case_type:
+				return Color(0.2, 0.9, 0.2, 0.9)  # vert : bonne zone
+			return Color(0.9, 0.2, 0.2, 0.9)      # rouge : mauvaise zone
+	return Color(1, 1, 1, 0.5)                    # neutre : hors zone
+
+# --- Construction / reset du niveau -----------------------------------------
+
+func build_level() -> void:
+	# Nettoie les entités de la partie précédente (on garde l'UI).
+	for c in get_children():
+		if c == ui:
+			continue
+		c.queue_free()
+	flycases.clear()
+	zones.clear()
+
+	level_data = LEVEL_SCRIPT.LEVEL
+	queue_redraw()
+
+	# Zones de livraison
+	for z in level_data["zones"]:
+		var zn := DELIVERY_SCENE.instantiate() as DeliveryZone
+		zn.zone_type = z["type"]
+		zn.zone_size = z["size"]
+		zn.color = LEVEL_SCRIPT.TYPES[z["type"]]["color"]
+		zn.position = z["pos"]
+		add_child(zn)
+		zones.append(zn)
+
+	# Flycases
+	for f in level_data["flycases"]:
+		var fc := FLYCASE_SCENE.instantiate() as Flycase
+		fc.case_type = f["type"]
+		fc.color = LEVEL_SCRIPT.TYPES[f["type"]]["color"]
+		fc.label = LEVEL_SCRIPT.TYPES[f["type"]]["label"]
+		fc.position = f["pos"]
+		add_child(fc)
+		flycases.append(fc)
+
+	# Joueur
+	player = PLAYER_SCENE.instantiate() as Player
+	player.position = level_data["player_start"]
+	player.room_bounds = level_data["room_bounds"]
+	add_child(player)
+	player.interact.connect(_on_player_interact)
+
+	# État de partie
+	time_left = level_data["time_limit"]
+	tasks_total = zones.size()
+	tasks_done = 0
+	errors = 0
+	state = State.PREP
+	ui.hide_end()
+	_refresh_hud()
+
+# --- Interaction joueur ------------------------------------------------------
+
+func _on_player_interact() -> void:
+	if state != State.PREP or player == null:
+		return
+	if player.carried_flycase != null:
+		# Lâcher
+		var f := player.carried_flycase as Flycase
+		player.carried_flycase = null
+		f.set_carried(false)
+		_resolve_drop(f)
+	else:
+		# Attraper le flycase le plus proche à portée
+		var f := _nearest_grabbable_flycase()
+		if f != null:
+			player.carried_flycase = f
+			f.set_carried(true)
+
+func _nearest_grabbable_flycase() -> Flycase:
+	var best: Flycase = null
+	var best_d := player.grab_radius
+	for f in flycases:
+		if f.carried or f.delivered:
+			continue
+		var d := f.global_position.distance_to(player.global_position)
+		if d <= best_d:
+			best_d = d
+			best = f
+	return best
+
+# Dépose : on regarde dans quelle zone se trouve le centre du flycase.
+func _resolve_drop(f: Flycase) -> void:
+	var matched: DeliveryZone = null
+	var wrong: DeliveryZone = null
+	for z in zones:
+		if z.filled:
+			continue
+		if _point_in_zone(f.global_position, z):
+			if z.zone_type == f.case_type:
+				matched = z
+			else:
+				wrong = z
+			break
+	if matched != null:
+		matched.set_filled(f)
+		matched.flash(Color(0.2, 0.9, 0.2))
+		f.set_delivered(matched)
+		tasks_done += 1
+		ui.flash(Color(0.2, 0.9, 0.2), 0.22)
+	else:
+		errors += 1
+		if wrong != null:
+			wrong.flash(Color(0.9, 0.2, 0.2))
+			ui.toast("Mauvais emplacement !", 1.3)
+		else:
+			ui.toast("Hors zone", 1.0)
+		ui.flash(Color(0.9, 0.2, 0.2), 0.18)
+	_refresh_hud()
+
+func _point_in_zone(p: Vector2, z: DeliveryZone) -> bool:
+	var h := z.zone_size * 0.5
+	var c := z.global_position
+	return abs(p.x - c.x) <= h.x and abs(p.y - c.y) <= h.y
+
+# --- État / score / HUD ------------------------------------------------------
+
+func _set_state(s: int) -> void:
+	state = s
+
+func current_score() -> int:
+	# tâches complétées + bonus temps restant - malus erreurs, planché à 0.
+	var s := tasks_done * 100 + int(time_left) * 5 - errors * 30
+	return max(0, s)
+
+func _refresh_hud() -> void:
+	if ui == null:
+		return
+	ui.set_hud({
+		"done": tasks_done,
+		"total": tasks_total,
+		"time": time_left,
+		"score": current_score(),
+		"errors": errors,
+	})
+	if state == State.WIN:
+		ui.show_end("PLATEAU PRÊT", "Score : %d   —   R pour rejouer" % current_score())
+	elif state == State.LOSE:
+		ui.show_end("CONCERT EN RETARD", "Tâches : %d/%d   —   R pour rejouer" % [tasks_done, tasks_total])
+	else:
+		ui.hide_end()
+
+# --- Décor de la salle (dessiné derrière les entités) -----------------------
+
+func _draw() -> void:
+	if level_data.is_empty():
+		return
+	var decor: Dictionary = level_data["decor"]
+
+	# Fond global
+	draw_rect(Rect2(0, 0, 1280, 720), Color(0.08, 0.08, 0.10), true)
+
+	# Public (bande du haut)
+	var aud: Rect2 = decor["audience"]
+	draw_rect(aud, Color(0.20, 0.18, 0.28), true)
+	# Petits points = têtes du public
+	for x in range(40, 1280, 60):
+		draw_circle(Vector2(x, aud.position.y + 40), 6, Color(0.55, 0.50, 0.60))
+	draw_string(_font, Vector2(16, aud.position.y + 20),
+			"PUBLIC", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.7, 0.75))
+
+	# Scène
+	var stage: Rect2 = decor["stage"]
+	draw_rect(stage, Color(0.14, 0.14, 0.16), true)
+	draw_rect(stage, Color(0.6, 0.6, 0.65), false, 2.0)
+	draw_string(_font, Vector2(stage.position.x + 12, stage.position.y + 22),
+			"PLATEAU — SCÈNE", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.8, 0.8, 0.85))
+
+	# Backstage
+	var bs: Rect2 = decor["backstage"]
+	draw_rect(bs, Color(0.10, 0.10, 0.13), true)
+	draw_string(_font, Vector2(bs.position.x + 12, bs.position.y + 22),
+			"BACKSTAGE", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.7, 0.72))
+
+	# Camion
+	var tr: Rect2 = decor["truck"]
+	draw_rect(tr, Color(0.12, 0.10, 0.08), true)
+	draw_rect(tr, Color(0.7, 0.55, 0.2), false, 2.0)
+	draw_string(_font, Vector2(tr.position.x + 12, tr.position.y + 22),
+			"CAMION", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.75, 0.3))

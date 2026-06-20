@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/flycase.gd" id="1_f"]
+
+[sub_resource type="RectangleShape2D" id="RectShape_f"]
+size = Vector2(44, 44)
+
+[node name="Flycase" type="Area2D"]
+script = ExtResource("1_f")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectShape_f")
