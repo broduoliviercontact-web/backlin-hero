@@ -38,6 +38,7 @@ func play_lose() -> void: _play("lose", -3.0)
 func play_timer_warning() -> void: _play("timer_warning", -7.0)
 func play_reset() -> void: _play("reset", -6.0)
 func play_stress_event() -> void: _play("stress_event", -5.0)
+func play_install_start() -> void: _play("install_start", -6.0)
 
 func set_enabled(v: bool) -> void:
 	_enabled = v
@@ -99,6 +100,8 @@ func _prebuild() -> void:
 		[300.0, 0.10, 0.4],
 		[283.0, 0.12, 0.4],
 	], "square", 9.0)
+	# Installation démarrée : court cliquetis doux (on commence à installer le matériel).
+	_streams["install_start"] = _tone(620.0, 0.08, 16.0, "sine", 0.4)
 
 # Une note simple : onde + enveloppe exponentielle (decay = vitesse d'extinction).
 func _tone(freq: float, dur: float, decay: float, kind: String, amp: float) -> AudioStreamWAV:

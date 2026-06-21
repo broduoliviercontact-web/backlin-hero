@@ -10,6 +10,9 @@ const PLAYER_SCENE = preload("res://scenes/Player.tscn")
 const FLYCASE_SCENE = preload("res://scenes/Flycase.tscn")
 const DELIVERY_SCENE = preload("res://scenes/DeliveryZone.tscn")
 
+# Rayon d'interaction pour installer un flycase posé (maintenir E/Espace).
+const INSTALL_RADIUS := 90.0
+
 enum State { PREP, WIN, LOSE }
 
 var level_data: Dictionary
@@ -74,6 +77,7 @@ func _process(delta: float) -> void:
 		elif tasks_done >= tasks_total:
 			_set_state(State.WIN)
 	_update_feedback()
+	_update_install(delta)
 	_refresh_hud()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -98,6 +102,12 @@ func _update_feedback() -> void:
 			player.drop_preview_color = _drop_preview_color(drop, player.carried_flycase)
 		else:
 			player.drop_preview_color = Color.TRANSPARENT
+	# Indice contextuel d'installation : "Maintiens E pour installer" si un flycase posé est à portée.
+	if ui != null:
+		if state == State.PREP and player != null and player.carried_flycase == null and _nearest_installable_flycase() != null:
+			ui.set_context_hint("Maintiens E pour installer")
+		else:
+			ui.set_context_hint("")
 
 func _drop_preview_color(drop: Vector2, carried: Flycase) -> Color:
 	for z in zones:
@@ -189,7 +199,7 @@ func _nearest_grabbable_flycase() -> Flycase:
 	var best: Flycase = null
 	var best_d := player.grab_radius
 	for f in flycases:
-		if f.carried or f.delivered:
+		if not f.is_grabbable():
 			continue
 		var d := f.global_position.distance_to(player.global_position)
 		if d <= best_d:
@@ -211,18 +221,13 @@ func _resolve_drop(f: Flycase) -> void:
 				wrong = z
 			break
 	if matched != null:
+		# Bonne zone : le flycase est posé "à installer" (la tâche n'est PAS validée ici).
 		matched.set_filled(f)
-		matched.flash(Color(0.2, 0.9, 0.2))
-		f.set_delivered(matched)
-		tasks_done += 1
-		ui.flash(Color(0.2, 0.9, 0.2), 0.22)
+		f.set_placed(matched)
+		if ui != null:
+			ui.toast("Flycase en place — installe le matériel", 1.4, Color(0.5, 0.8, 1.0))
 		if audio_manager != null:
-			audio_manager.play_delivery_success()
-		# Bonus "câble prioritaire" : si livré pendant la fenêtre de l'événement.
-		if f.case_type == "cables" and stress_manager != null and stress_manager.cable_bonus_available():
-			bonus_score += 100
-			stress_manager.clear_cable_priority()
-			ui.toast("Câble prioritaire livré !  +100", 1.8, Color(0.4, 0.95, 0.4))
+			audio_manager.play_install_start()
 	else:
 		errors += 1
 		if wrong != null:
@@ -241,6 +246,54 @@ func _point_in_zone(p: Vector2, z: DeliveryZone) -> bool:
 	var h := z.zone_size * 0.5
 	var c := z.global_position
 	return abs(p.x - c.x) <= h.x and abs(p.y - c.y) <= h.y
+
+# --- Installation du matériel (2e étape de gameplay) --------------------------
+
+func _update_install(delta: float) -> void:
+	if state != State.PREP or player == null:
+		return
+	# On n'installe que si on ne porte rien et qu'on maintient E/Espace.
+	var holding := player.carried_flycase == null and Input.is_action_pressed("interact")
+	var target: Flycase = null
+	if holding:
+		target = _nearest_installable_flycase()
+	for f in flycases:
+		if f.is_installable():
+			f.update_install(f == target, delta, self)
+
+func _nearest_installable_flycase() -> Flycase:
+	var best: Flycase = null
+	var best_d := INSTALL_RADIUS
+	for f in flycases:
+		if not f.is_installable():
+			continue
+		var d := f.global_position.distance_to(player.global_position)
+		if d <= best_d:
+			best_d = d
+			best = f
+	return best
+
+# Appelé par un flycase quand sa jauge d'installation atteint 100 %.
+func on_installed(f: Flycase) -> void:
+	tasks_done += 1
+	if f.zone != null:
+		f.zone.set_installed()
+	ui.flash(Color(0.2, 0.9, 0.2), 0.22)
+	if audio_manager != null:
+		audio_manager.play_delivery_success()
+	# Bonus "câble prioritaire" : accordé à l'installation (pas au simple dépôt).
+	if f.case_type == "cables" and stress_manager != null and stress_manager.cable_bonus_available():
+		bonus_score += 100
+		stress_manager.clear_cable_priority()
+		ui.toast("Câble prioritaire installé !  +100", 1.8, Color(0.4, 0.95, 0.4))
+	_refresh_hud()
+
+func _placed_count() -> int:
+	var c := 0
+	for f in flycases:
+		if f.is_installable():
+			c += 1
+	return c
 
 # --- État / score / HUD ------------------------------------------------------
 
@@ -268,6 +321,7 @@ func _refresh_hud() -> void:
 		"time": time_left,
 		"score": current_score(),
 		"errors": errors,
+		"placed": _placed_count(),
 	})
 	if state == State.WIN:
 		ui.show_end("PLATEAU PRÊT", "Score : %d   —   R pour rejouer" % current_score())

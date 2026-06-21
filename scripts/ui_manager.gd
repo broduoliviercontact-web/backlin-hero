@@ -17,6 +17,7 @@ var lbl_end: Label
 var lbl_end_sub: Label
 var lbl_toast: Label
 var lbl_audio: Label
+var lbl_context: Label
 var root: Control
 
 # Flash plein écran.
@@ -41,7 +42,7 @@ func _ready() -> void:
 	flash_rect.color = Color.TRANSPARENT
 	root.add_child(flash_rect)
 
-	lbl_tasks = _mk_label("Tâches : 0/0", 20)
+	lbl_tasks = _mk_label("Installés : 0/0   Placées : 0", 20)
 	lbl_tasks.position = Vector2(16, 12)
 	root.add_child(lbl_tasks)
 
@@ -76,6 +77,17 @@ func _ready() -> void:
 	lbl_audio.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_audio.add_theme_color_override("font_color", Color(0.55, 0.8, 0.55))
 	root.add_child(lbl_audio)
+
+	# Indice contextuel d'action (ex. "Maintiens E pour installer"), centré, sous le toast.
+	lbl_context = Label.new()
+	lbl_context.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	lbl_context.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_context.position = Vector2(0, 184)
+	lbl_context.add_theme_font_size_override("font_size", 18)
+	lbl_context.add_theme_color_override("font_color", Color(0.5, 0.85, 1.0))
+	lbl_context.text = ""
+	lbl_context.hide()
+	root.add_child(lbl_context)
 
 	# Toast : message court centré en haut.
 	lbl_toast = Label.new()
@@ -142,10 +154,20 @@ func _mk_label(text: String, size: int) -> Label:
 func set_hud(d: Dictionary) -> void:
 	if lbl_tasks == null:
 		return
-	lbl_tasks.text = "Tâches : %d/%d" % [d["done"], d["total"]]
+	lbl_tasks.text = "Installés : %d/%d   Placées : %d" % [d["done"], d["total"], d.get("placed", 0)]
 	lbl_timer.text = "Temps : %.1f s" % d["time"]
 	lbl_score.text = "Score : %d" % d["score"]
 	lbl_errors.text = "Erreurs : %d" % d["errors"]
+
+# Indice contextuel d'action (chaîne vide pour masquer).
+func set_context_hint(text: String) -> void:
+	if lbl_context == null:
+		return
+	if text.is_empty():
+		lbl_context.hide()
+	else:
+		lbl_context.text = text
+		lbl_context.show()
 
 # Flash plein écran d'une couleur donnée, pendant duration (s).
 func flash(c: Color, duration: float = 0.25) -> void:
